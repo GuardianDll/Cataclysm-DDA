@@ -1041,8 +1041,9 @@ bool wound::is_fixable() const
 
     // check running timers for any in the grace period
     if( !progress_timer.empty() ) {
-        for( const wound_progress_timer &wpt : progress_timer ) {
-            const wound_type_progress_timer *wtpt = get_progress_timer( wpt.id );
+        for( const prog_timer_instance &wpt_pair : progress_timer ) {
+            const wound_progress_timer wpt = wpt_pair.second;
+            const wound_type_progress_timer *wtpt = wpt_pair.second.get();
 
             if( wtpt->grace_period != 0_seconds &&
                 wpt.duration - time_duration::from_seconds( wpt.progress ) <= wtpt->grace_period ) {
