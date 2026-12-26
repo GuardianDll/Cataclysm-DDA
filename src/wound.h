@@ -264,6 +264,7 @@ struct wound_update_return {
 };
 
 struct wound_progress_timer {
+    wound_progress_timer() = default;
     explicit wound_progress_timer( wound_type_progress_timer_id t_id );
 
     wound_type_progress_timer_id id;
@@ -320,6 +321,8 @@ class wound
         void add_progress_timer( const wound_progress_timer &t );
 
         bool treatable_by( const Character &c ) const;
+        // checks if there are possible wound_fix and if any wound_fix_timers are in grace period to allow their wound_fix reapplication
+        bool is_fixable() const;
 
         float get_wound_healing_modifier( const Character *who ) const;
 

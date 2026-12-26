@@ -162,7 +162,15 @@ std::string medical_ui::get_limb_wounds( const Character &you, const bodypart_id
                 string_format( "%s - %s\n", colorize( wd.type->get_name(), severity_color ),
                                wd.type->get_description() );
 
-            // todo: add how painful the wound is
+            for( const wound_progress_timer &t : wd.progress_timer ) {
+                for( const wound_timer_flag_id &fl : t.get()->provides_flags ) {
+                    // guard against flags that are not defined in json
+                    // and, therefore, do not have info
+                    if( fl.is_valid() && !fl->info().empty() ) {
+                        detail_str += string_format( " - %s\n", fl->info() );
+                    }
+                }
+            }
         }
     }
 
@@ -226,7 +234,7 @@ void medical_ui::print_debug_wound_info( const Character &you, const bodypart_id
                         tooltip += string_format( "%s: %s/%s (%.2f%%)\n", wpt.id,
                                                   to_string( time_duration::from_seconds( wpt.progress ), true ),
                                                   to_string( wpt.duration, true ),
-                                                  wpt.progress / to_seconds<float>( wpt.duration ) );
+                                                  wpt.progress / to_seconds<float>( wpt.duration ) * 100.f );
                     }
                     tooltip += "-----\n";
                 }
@@ -715,33 +723,34 @@ static bool optional_debug_modify_wounds( const Character &you, bodypart &bp )
     return true;
 }
 
-std::pair<bool, float> wound_fix::doable_by( const Character &c, const wound &wd ) const
+static bool timer_allows_the_fix( const wound_fix &wd_fix, const wound &wd )
 {
-
-    float time_save = 1.0f;
-
-    bool only_duplicates = false;
-    bool grace_period = false;
-    // if our wound has a timer..
-    for( const wound_progress_timer &wpt : wd.progress_timer ) {
-        // that provides flag..
-        for( const flag_id &f : wpt.get()->flags ) {
-            // and our fix has timer..
-            for( const wound_type_progress_timer_id &wtpt_id_fix : timers_added ) {
-                // that provides the same flag
-                const wound_type_progress_timer wtpt_fix = *get_progress_timer( wtpt_id_fix );
-                if( wtpt_fix.provides_flag( f ) ) {
-                    // we probably do not want it
-                    only_duplicates = only_duplicates || true;
-                };
-                // unless it is within grace period, then we can allow it
-                if( wpt.duration - time_duration::from_seconds( wpt.progress ) <= wtpt_fix.grace_period ) {
-                    grace_period = true;
-                }
+    for( const wound_type_progress_timer_id &wtpt_id_fix : wd_fix.timers_added ) {
+        const wound_type_progress_timer wtpt_fix = *get_progress_timer( wtpt_id_fix );
+        // timers without provides_flags have no conflicts, so go ahead
+        if( wtpt_fix.provides_flags.empty() ) {
+            continue;
+        }
+        // block if an existing timer already provides all provides_flags the fix in question would provide
+        // e.g. CLEANED blocks CLEANED, and CLEANED+BANDAGED blocks CLEANED, but CLEANED does not block CLEANED+BANDAGED
+        // also allow during grace period
+        for( const wound_progress_timer &wpt : wd.progress_timer ) {
+            const std::set<flag_id> &current = wpt.get()->provides_flags;
+            if( std::includes( current.begin(), current.end(), wtpt_fix.provides_flags.begin(),
+                               wtpt_fix.provides_flags.end() ) && ( wtpt_fix.grace_period == 0_seconds ||
+                                       wpt.duration - time_duration::from_seconds( wpt.progress ) > wtpt_fix.grace_period ) ) {
+                return false;
             }
         }
     }
-    if( only_duplicates && !grace_period ) {
+    return true;
+}
+
+std::pair<bool, float> wound_fix::doable_by( const Character &c, const wound &wd ) const
+{
+    float time_save = 1.0f;
+
+    if( !timer_allows_the_fix( *this, wd ) ) {
         return {false, 1.0f};
     }
 
